@@ -317,9 +317,15 @@ import{initializeApp}from'https://www.gstatic.com/firebasejs/10.12.2/firebase-ap
 import{getAuth,setPersistence,inMemoryPersistence,signInWithEmailAndPassword}from'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
 import{getFirestore,doc,setDoc,onSnapshot}from'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
 // 1) Paste your Firebase web app config here (Firebase console > Project settings > Your apps)
-const FB={apiKey:'PASTE_API_KEY',authDomain:'PASTE_PROJECT.firebaseapp.com',projectId:'PASTE_PROJECT_ID',appId:'PASTE_APP_ID'};
-// 2) The email of the one user you create in Firebase Authentication
-const EMAIL='planner@example.com';
+const firebaseConfig = {
+  apiKey: "AIzaSyCIX0bzDh_5gN624zfmH_2SolcdMx3RzvY",
+  authDomain: "personal-planner-121c0.firebaseapp.com",
+  projectId: "personal-planner-121c0",
+  storageBucket: "personal-planner-121c0.firebasestorage.app",
+  messagingSenderId: "787797363948",
+  appId: "1:787797363948:web:199b8865c16db01271e9c9",
+  measurementId: "G-90PHCL811Q"
+};
 const app=initializeApp(FB),auth=getAuth(app),db=getFirestore(app);
 let ref=null,timer=null,pending=null,lastSent='',hid=0;
 function flush(){if(!ref||pending==null)return;const j=pending;pending=null;lastSent=j;setDoc(ref,{json:j,updated:Date.now()}).catch(()=>{$('#msg').textContent='Save failed. Check your connection.'})}

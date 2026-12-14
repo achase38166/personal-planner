@@ -70,10 +70,11 @@ li.t.done span.tx{text-decoration:line-through;color:var(--mut)}
 <main id="day" class="grid">
  <section class="card"><h2>The day</h2><div id="dscroll"><div id="allday"></div><div id="hours"></div></div></section>
  <div class="right">
+  <section class="card top3"><h2>Top 3 outcomes</h2><div id="top3"></div></section>
   <section class="card"><h2 class="row" style="justify-content:space-between">Goals<span class="row"><button class="pri" id="tfilt" aria-expanded="false">Filter: All</button><button class="pri" id="tplus">+ Add item</button></span></h2><div class="row drop" id="cats" inert></div>
    <div class="add" id="addbox" inert><input type="text" id="tt" placeholder="Add a goal"><select id="tc"></select><input type="date" id="td"><button class="pri" id="ta">Add</button></div>
    <ul id="tlist"></ul></section>
-  <section class="card top3"><h2>Top 3 outcomes</h2><div id="top3"></div></section>
+
  </div>
 </main>
 <div id="omodal" hidden><div class="card"><h2>Outcome</h2><label>Outcome<input type="text" id="ot"></label><label>Notes<textarea id="on" rows="5"></textarea></label><div class="row"><button class="pri" id="osave">Save</button><button id="ocancel">Cancel</button><button id="oclear">Clear</button></div></div></div>
@@ -282,32 +283,22 @@ $('#prev').onclick=()=>step(-1);$('#next').onclick=()=>step(1);
 $('#today').onclick=goToday;
 document.querySelectorAll('[data-v]').forEach(b=>b.onclick=()=>{view=b.dataset.v;render()});
 
-function dt(v){
- if(/^\d{8}$/.test(v))return{d:v.slice(0,4)+'-'+v.slice(4,6)+'-'+v.slice(6,8),t:''};
- const m=v.match(/(\d{4})(\d\d)(\d\d)T(\d\d)(\d\d)/);if(!m)return null;
- if(/Z$/.test(v)){const d=new Date(Date.UTC(+m[1],m[2]-1,+m[3],+m[4],+m[5]));return{d:iso(d),t:p(d.getHours())+':'+p(d.getMinutes())}}
- return{d:m[1]+'-'+m[2]+'-'+m[3],t:m[4]+':'+m[5]};
-}
-function icsEnd(a,b){if(!b)return[a.d,a.t?'23:59':''];if(!a.t)return[b.d>a.d?addD(b.d,-1):a.d,''];if(b.t==='00:00'&&b.d>a.d)return[addD(b.d,-1),'23:59'];return[b.d<a.d?a.d:b.d,b.t]}
-function parseICS(txt){
- const out=[];let ev=null;
- txt.replace(/\r?\n[ \t]/g,'').split(/\r?\n/).forEach(l=>{
-  if(l==='BEGIN:VEVENT')ev={};
-  else if(l==='END:VEVENT'){if(ev&&ev.DTSTART){const a=dt(ev.DTSTART),b=ev.DTEND?dt(ev.DTEND):null;
-    if(a)out.push({title:(ev.SUMMARY||'Untitled').replace(/\\,/g,',').replace(/\\n/g,' '),date:a.d,endDate:icsEnd(a,b)[0],start:a.t,end:icsEnd(a,b)[1]})}ev=null}
-  else if(ev){const i=l.indexOf(':');if(i>0)ev[l.slice(0,i).split(';')[0]]=l.slice(i+1)}
- });
- return out;
-}
+// Outlook iCalendar import. Keep phone Shortcut import and Firebase save unchanged.
+const icsUnescape=v=>String(v||'').replace(/\\[nN]/g,' ').replace(/\\([,;\\])/g,'$1');
+function icsStamp(v){const m=String(v||'').match(/^(\d{4})(\d{2})(\d{2})(?:T(\d{2})(\d{2})(\d{2})?)?(Z)?$/);if(!m)return null;return{y:+m[1],mo:+m[2],d:+m[3],h:+(m[4]||0),mi:+(m[5]||0),sec:+(m[6]||0),utc:!!m[7],all:!m[4]}}
+function tzName(tz){if(!tz)return null;const map={'Eastern Standard Time':'America/New_York','Central Standard Time':'America/Chicago','Mountain Standard Time':'America/Denver','Pacific Standard Time':'America/Los_Angeles','UTC':'UTC','Etc/UTC':'UTC'};return map[tz]||tz}
+function tzParts(ms,tz){const parts=new Intl.DateTimeFormat('en-US',{timeZone:tz,year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(new Date(ms));const x=Object.fromEntries(parts.map(p=>[p.type,p.value]));return{y:+x.year,mo:+x.month,d:+x.day,h:+x.hour,mi:+x.minute}}
+function toInstant(st,tz){if(st.utc)return Date.UTC(st.y,st.mo-1,st.d,st.h,st.mi,st.sec);if(!tz)return new Date(st.y,st.mo-1,st.d,st.h,st.mi,st.sec).getTime();const wall=Date.UTC(st.y,st.mo-1,st.d,st.h,st.mi,st.sec);let ms=wall;for(let i=0;i<4;i++){const x=tzParts(ms,tz);const seen=Date.UTC(x.y,x.mo-1,x.d,x.h,x.mi);const next=ms+(wall-seen);if(next===ms)break;ms=next}return ms}
+function icsDate(prop,defaultTZ){if(!prop)return null;const st=icsStamp(prop.value);if(!st)return null;if(st.all)return{ms:Date.UTC(st.y,st.mo-1,st.d),all:true};let tz=tzName(prop.params.TZID||defaultTZ);try{if(tz)new Intl.DateTimeFormat('en-US',{timeZone:tz})}catch(e){tz=null}return{ms:toInstant(st,tz),all:false}}
+function dateUTC(ms){return new Date(ms).toISOString().slice(0,10)}
+function eventFromRange(start,end,title,uid,instance){const all=start.all;const sd=all?dateUTC(start.ms):iso(new Date(start.ms));let ed=sd,st='',en='';if(all){ed=dateUTC(Math.max(start.ms,(end?end.ms:start.ms+86400000)-86400000))}else{const d=new Date(start.ms),z=new Date(end?end.ms:start.ms+3600000);st=p(d.getHours())+':'+p(d.getMinutes());ed=iso(z);en=p(z.getHours())+':'+p(z.getMinutes());if(ed>sd&&en==='00:00'){ed=addD(ed,-1);en='23:59'}if(ed<sd)ed=sd}return{title,date:sd,endDate:ed,start:st,end:en,icsUid:uid,icsInstance:String(instance),src:'ics'}}
+function readICS(txt){const records=[];let ev=null;const lines=txt.replace(/\r\n/g,'\n').replace(/\r/g,'\n').replace(/\n[ \t]/g,'').split('\n');for(const line of lines){if(line.trim()==='BEGIN:VEVENT'){ev={};continue}if(line.trim()==='END:VEVENT'){if(ev)records.push(ev);ev=null;continue}if(!ev)continue;const i=line.indexOf(':');if(i<0)continue;const lhs=line.slice(0,i).split(';'),key=lhs.shift().toUpperCase(),params={};lhs.forEach(x=>{const j=x.indexOf('=');if(j>0)params[x.slice(0,j).toUpperCase()]=x.slice(j+1).replace(/^"|"$/g,'')});(ev[key]??=[]).push({value:line.slice(i+1),params})}return records}
+const field=(e,k)=>e[k]?.[0];
+function recurrenceDates(base,rule,limitStart,limitEnd){const o={};rule.split(';').forEach(x=>{const i=x.indexOf('=');if(i>0)o[x.slice(0,i).toUpperCase()]=x.slice(i+1)});const freq=o.FREQ,interval=Math.max(1,+o.INTERVAL||1),count=o.COUNT?+o.COUNT:Infinity;const until=o.UNTIL?icsStamp(o.UNTIL):null;const untilMs=until?(until.utc?Date.UTC(until.y,until.mo-1,until.d,until.h,until.mi):Date.UTC(until.y,until.mo-1,until.d,23,59,59)):Infinity;const days=['SU','MO','TU','WE','TH','FR','SA'];const byday=o.BYDAY?o.BYDAY.split(',').map(x=>x.slice(-2)):null;const bymonth=o.BYMONTH?o.BYMONTH.split(',').map(Number):null;const bymd=o.BYMONTHDAY?o.BYMONTHDAY.split(',').map(Number):null;const start=new Date(base),result=[];let emitted=0;const cap=25000;for(let n=0;n<cap;n++){const candidate=new Date(Date.UTC(start.getUTCFullYear(),start.getUTCMonth(),start.getUTCDate()+n,start.getUTCHours(),start.getUTCMinutes()));const ms=candidate.getTime();if(ms>limitEnd||ms>untilMs||emitted>=count)break;const diff=Math.floor((ms-Date.UTC(start.getUTCFullYear(),start.getUTCMonth(),start.getUTCDate()))/86400000);const weeks=Math.floor(diff/7);const months=(candidate.getUTCFullYear()-start.getUTCFullYear())*12+candidate.getUTCMonth()-start.getUTCMonth();const years=candidate.getUTCFullYear()-start.getUTCFullYear();let ok=false;if(freq==='DAILY')ok=diff%interval===0;else if(freq==='WEEKLY')ok=weeks%interval===0&&(byday?byday.includes(days[candidate.getUTCDay()]):candidate.getUTCDay()===start.getUTCDay());else if(freq==='MONTHLY')ok=months%interval===0&&(bymd?bymd.includes(candidate.getUTCDate()):byday?byday.includes(days[candidate.getUTCDay()]):candidate.getUTCDate()===start.getUTCDate());else if(freq==='YEARLY')ok=years%interval===0&&candidate.getUTCMonth()===start.getUTCMonth()&&candidate.getUTCDate()===start.getUTCDate();else break;if(bymonth&&!bymonth.includes(candidate.getUTCMonth()+1))ok=false;if(bymd&&!bymd.includes(candidate.getUTCDate()))ok=false;if(ok){emitted++;if(ms>=limitStart)result.push(ms)}}return result}
+function parseICS(txt){const records=readICS(txt),out=[],errors=[];const now=new Date(),from=new Date(now.getFullYear()-1,0,1).getTime(),to=new Date(now.getFullYear()+2,0,1).getTime();const exceptions=new Map();for(const e of records){if(field(e,'RECURRENCE-ID')){const uid=field(e,'UID')?.value;if(uid){const rid=icsDate(field(e,'RECURRENCE-ID'));if(rid)exceptions.set(uid+'|'+rid.ms,e)}}}for(const e of records){if(field(e,'RECURRENCE-ID'))continue;const start=icsDate(field(e,'DTSTART'));if(!start){errors.push('An event has an invalid or missing start date');continue}const end=icsDate(field(e,'DTEND'))||{ms:start.ms+(start.all?86400000:3600000),all:start.all};const duration=Math.max(0,end.ms-start.ms),uid=field(e,'UID')?.value||('no-uid:'+start.ms+':'+(field(e,'SUMMARY')?.value||'')),title=icsUnescape(field(e,'SUMMARY')?.value)||'Untitled';const exclusions=new Set();for(const ex of e.EXDATE||[])for(const val of ex.value.split(',')){const x=icsDate({value:val,params:ex.params});if(x)exclusions.add(x.ms)}let starts=[start.ms];if(field(e,'RRULE')){try{starts=recurrenceDates(start.ms,field(e,'RRULE').value,from,to)}catch(err){errors.push('Could not expand recurrence for '+title);starts=[start.ms]}}for(const r of e.RDATE||[])for(const val of r.value.split(',')){const x=icsDate({value:val,params:r.params});if(x)starts.push(x.ms)}for(const ms of new Set(starts)){const ex=exceptions.get(uid+'|'+ms);if(ex){if(field(ex,'STATUS')?.value==='CANCELLED')continue;const es=icsDate(field(ex,'DTSTART'));if(!es)continue;const ee=icsDate(field(ex,'DTEND'))||{ms:es.ms+duration,all:es.all};out.push(eventFromRange(es,ee,icsUnescape(field(ex,'SUMMARY')?.value)||title,uid,ms));continue}if(exclusions.has(ms)||field(e,'STATUS')?.value==='CANCELLED')continue;out.push(eventFromRange({ms,all:start.all},{ms:ms+duration,all:start.all},title,uid,ms))}}return{events:out,errors,records:records.length}}
 $('#imp').onclick=()=>$('#file').click();
-$('#file').onchange=e=>{
- const f=e.target.files[0];if(!f)return;
- f.text().then(t=>{
-  const key=o=>o.title+o.date+o.start;const have=new Set(S.events.map(key));let n=0;
-  parseICS(t).forEach(o=>{if(!have.has(key(o))){S.events.push(Object.assign({id:uid(),src:'ics'},o));n++}});
-  save();$('#msg').textContent='Imported '+n+' event'+(n===1?'':'s')+' from '+f.name+'.';render();e.target.value='';
- });
-};
+$('#file').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{const result=parseICS(await f.text());if(!result.records)throw Error('No VEVENT entries found. Export the entire calendar in iCalendar (.ics) format.');if(!result.events.length)throw Error('No usable events found. '+result.errors.slice(0,2).join('; '));const byId=new Map(S.events.filter(x=>x.src==='ics'&&x.icsUid).map(x=>[x.icsUid+'|'+x.icsInstance,x]));const byLegacy=new Map(S.events.filter(x=>x.src==='ics'&&!x.icsUid).map(x=>[x.title+'|'+x.date+'|'+x.start,x]));let added=0,updated=0,skipped=0;for(const o of result.events){const old=byId.get(o.icsUid+'|'+o.icsInstance)||byLegacy.get(o.title+'|'+o.date+'|'+o.start);if(old){const changed=['title','date','endDate','start','end'].some(k=>old[k]!==o[k]);Object.assign(old,o);if(changed)updated++;else skipped++}else{S.events.push({...o,id:uid()});added++}}if(added||updated)save();$('#msg').textContent=`Outlook: ${added} added, ${updated} updated, ${skipped} unchanged (${result.records} source entries).${result.errors.length?' '+result.errors.length+' entries could not be parsed.':''} Recurrences shown from last year through next year.`;if(added){cur=result.events.map(x=>x.date).sort().find(x=>x>=iso(new Date()))||result.events.map(x=>x.date).sort()[0]}render()}catch(err){$('#msg').textContent='Outlook import failed: '+err.message}finally{e.target.value=''}};
+
 render();
 function scrollNow(){$('#dscroll').scrollTop=Math.max(0,new Date().getHours()-1)*PX}
 scrollNow();

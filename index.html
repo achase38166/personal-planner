@@ -68,11 +68,11 @@ li.t.done span.tx{text-decoration:line-through;color:var(--mut)}
 <body>
 <div id="lock"><div class="card"><h1>Personal planner</h1><label>Enter your 4-digit code<input id="pin" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off"></label><button class="pri" id="unlock">Unlock</button><div id="lerr"></div></div></div>
 <header>
- <h1>Personal planner</h1><div class="row"><button data-v="day">Day</button><button data-v="week">Week</button><button data-v="month">Month</button><button id="newev">New event</button><button id="imp">Import Outlook .ics</button><button id="sync">Sync from phone</button><input type="file" id="file" accept=".ics,text/calendar" hidden></div>
+ <h1>Personal planner</h1><div class="row"><button data-v="todo">To Do</button><button data-v="day">Day</button><button data-v="week">Week</button><button data-v="month">Month</button><button id="newev">New event</button><button id="imp">Import Outlook .ics</button><button id="sync">Sync from phone</button><input type="file" id="file" accept=".ics,text/calendar" hidden></div>
  <div class="row nav"><div id="title" class="dt"></div><span class="row"><button id="prev" aria-label="Previous">&lsaquo;</button><button id="today">Today</button><button id="next" aria-label="Next">&rsaquo;</button></span></div>
 </header>
 <div id="msg"></div>
-<main id="day" class="grid">
+<main id="todo" hidden><section class="card"><h2>To Do</h2><div class="row" style="margin-bottom:12px"><input id="qtodo" type="search" placeholder="Search goals" aria-label="Search goals"><select id="fcat" aria-label="Filter category"></select><select id="fstatus" aria-label="Filter status"><option value="All">All statuses</option><option>Do</option><option>Delegate</option><option>Done</option></select><button class="pri" id="newgoal">+ Add goal</button></div><ul id="activegoals"></ul><h2 style="margin-top:24px">Archived: Done</h2><ul id="archivedgoals"></ul></section></main><main id="day" class="grid">
  <section class="card"><h2>The day</h2><div id="dscroll"><div id="allday"></div><div id="hours"></div></div></section>
  <div class="right">
   <section class="card top3"><h2>Top 3 outcomes</h2><div id="top3"></div></section>
@@ -84,7 +84,7 @@ li.t.done span.tx{text-decoration:line-through;color:var(--mut)}
 </main>
 <div id="omodal" hidden><div class="card"><h2>Outcome</h2><label>Outcome<input type="text" id="ot"></label><label>Notes<textarea id="on" rows="5"></textarea></label><div class="row"><button class="pri" id="osave">Save</button><button id="ocancel">Cancel</button><button id="oclear">Clear</button></div></div></div>
 <div id="smodal" hidden><div class="card"><h2>Sync from phone</h2><div class="empty">Run your Shortcut, then paste the result here. Events you added yourself are never changed.</div><textarea id="sx" rows="6" placeholder="Paste here"></textarea><div class="row"><button class="pri" id="sgo">Import</button><button id="scancel">Cancel</button></div></div></div>
-<div id="gmodal" hidden><div class="card"><h2 id="gh">Goal</h2><label>Goal<input type="text" id="gt"></label><label>Category<select id="gc"></select></label><div class="row"><label>Start date<input type="date" id="gs"></label><label>Due date<input type="date" id="gd"></label></div><label>Comments<textarea id="gn" rows="4"></textarea></label><label style="display:flex;align-items:center;gap:6px;color:var(--ink)"><input type="checkbox" id="gdone"> Done</label><div class="row"><button class="pri" id="gsave">Save goal</button><button id="gcancel">Cancel</button><button id="gdel">Delete</button></div></div></div>
+<div id="gmodal" hidden><div class="card"><h2 id="gh">Goal</h2><label>Goal<input type="text" id="gt"></label><label>Category<select id="gc"></select></label><div class="row"><label>Initiation date<input type="date" id="gs" disabled></label><label>Plan date<input type="date" id="gp"></label><label>Due date<input type="date" id="gd"></label></div><label>Status<select id="gstatus"><option>Do</option><option>Delegate</option><option>Done</option></select></label><label>Comments<textarea id="gn" rows="4"></textarea></label><label style="display:flex;align-items:center;gap:6px;color:var(--ink)"><input type="checkbox" id="gdone"> Done</label><div class="row"><button class="pri" id="gsave">Save goal</button><button id="gcancel">Cancel</button><button id="gdel">Delete</button></div></div></div>
 <main id="week" hidden></main>
 <main id="month" hidden></main>
 <footer id="import-status" aria-live="polite">Last Outlook import: Never &nbsp; | &nbsp; Last phone sync: Never</footer>
@@ -109,7 +109,7 @@ function el(t,c,x){const e=document.createElement(t);if(c)e.className=c;if(x!=nu
 let S={events:[],todos:[],top3:{},importTimes:{}};
 function applyRemote(j){try{S=Object.assign({events:[],todos:[],top3:{},importTimes:{}},JSON.parse(j))}catch(e){return}render()}
 const save=()=>{if(window.fbSave)window.fbSave(JSON.stringify(S))};
-let cur=iso(new Date()),view='day',cat='All',editing=null;
+let cur=iso(new Date()),view='todo',cat='All',editing=null;
 const uid=()=>Math.random().toString(36).slice(2,10);
 const label=(s,o)=>pd(s).toLocaleDateString(undefined,o);
 
@@ -124,9 +124,11 @@ function layoutLanes(a){
   g.items.forEach(it=>{const st=it.d.style;st.right='auto';st.left='calc(52px + (100% - 56px) * '+(it.lane/n)+')';st.width='calc((100% - 56px) / '+n+' - 3px)'});
  });
 }
-function todoItem(t){
- const li=el('li','t'+(t.done?' done':''));li.onclick=e=>{e.stopPropagation();if(e.target.tagName==='INPUT'||e.target.tagName==='BUTTON')return;openGoal(t)};
- const cb=el('input');cb.type='checkbox';cb.checked=t.done;cb.onchange=()=>{t.done=cb.checked;save();render()};
+function statusOf(t){return t.status|| (t.done?'Done':'Do')}
+  function planOf(t){return t.plan||t.due||''}
+  function todoItem(t){
+ const li=el('li','t'+(statusOf(t)==='Done'?' done':''));li.onclick=e=>{e.stopPropagation();if(e.target.tagName==='INPUT'||e.target.tagName==='BUTTON')return;openGoal(t)};
+ const cb=el('input');cb.type='checkbox';cb.checked=statusOf(t)==='Done';cb.onchange=()=>{t.done=cb.checked;t.status=t.done?'Done':'Do';save();render()};
  li.append(cb,el('span','tx',t.text),el('span','tag',t.cat+(t.due&&view==='day'?' · '+label(t.due,{month:'short',day:'numeric'}):'')));
  const x=el('button','x','×');x.setAttribute('aria-label','Delete goal');x.onclick=()=>{S.todos=S.todos.filter(o=>o!==t);save();render()};
  li.append(x);return li;
@@ -173,7 +175,7 @@ function renderWeek(){
   const h=el('h2',null,label(ds,{weekday:'long',month:'short',day:'numeric'}));h.onclick=()=>{cur=ds;view='day';render()};
   const cols=el('div','cols'),l=el('div'),r=el('div');
   l.append(el('h3',null,'Goals due'));l.style.cursor='pointer';l.onclick=()=>openGoal(null,ds);r.append(el('h3',null,'Events'));
-  const ts=S.todos.filter(t=>t.due===ds);
+  const ts=S.todos.filter(t=>planOf(t)===ds&&statusOf(t)!=='Done');
   if(!ts.length)l.append(el('div','empty','Tap to add a goal'));
   else{const u=el('ul');ts.forEach(t=>u.append(todoItem(t)));l.append(u)}
   const es=evs(ds);
@@ -181,7 +183,7 @@ function renderWeek(){
   es.forEach(e=>{const x=el('div','wev '+sourceClass(e)),q=eff(e,ds);x.append(el('b',null,q.s?fmt(q.s)+(q.en?'–'+fmt(q.en):''):'All day'),el('span',null,e.title));x.onclick=()=>openModal(e);r.append(x)});
   cols.append(l,r);box.append(h,cols);w.append(box);
  }
- const und=S.todos.filter(t=>!t.due&&!t.done);
+ const und=S.todos.filter(t=>!planOf(t)&&statusOf(t)!=='Done');
  if(und.length){const b=el('section','card');b.append(el('h2',null,'No due date'));const u=el('ul');und.forEach(t=>u.append(todoItem(t)));b.append(u);w.append(b)}
 }
 
@@ -200,7 +202,7 @@ function renderMonth(){
   for(let k=mBiz?1:0;k<(mBiz?6:7);k++){
    const ds=addD(mStart,r*7+k),d=pd(ds),c=el('div','mc'+(d.getMonth()%2?' alt':'')+(ds===today?' today':'')+(k===0||k===6?' wk':'')+(r&&pd(addD(ds,-7)).getMonth()!==d.getMonth()?' mtop':'')+(k>(mBiz?1:0)&&pd(addD(ds,-1)).getMonth()!==d.getMonth()?' mleft':''));
    c.append(el('div','mn',d.getDate()===1?label(ds,{month:'short'})+' 1':d.getDate()));
-   const es=evs(ds),gs=S.todos.filter(t=>t.due===ds&&!t.done);
+   const es=evs(ds),gs=S.todos.filter(t=>planOf(t)===ds&&statusOf(t)!=='Done');
    es.slice(0,2).forEach(e=>{const m=el('div','me '+sourceClass(e),(e.start&&ds===e.date?fmt(e.start)+' ':'')+e.title);m.onclick=ev=>{ev.stopPropagation();openModal(e)};c.append(m)});
    if(es.length>2)c.append(el('div','mm','+'+(es.length-2)+' more'));
    if(gs.length)c.append(el('div','mg2',gs.length+(gs.length===1?' goal':' goals')));
@@ -219,11 +221,20 @@ function moveMonth(n){const sc=$('.mv'),t=monthStart(cur,n);
 function goToday(){const d=new Date(),t=iso(d);if(view==='month'){const sc=$('.mv'),f=iso(monthStart(t,0)),i=dayDiff(f,mStart);
  if(sc&&i>=7&&i<=(mW-6)*7){mDay=d.getDate();sc.scrollTo({top:monthTop(f),behavior:'smooth'});if(iso(monthStart(cur,0))===f)cur=t;return}}cur=t;render()}
 
-function render(){
+function renderTodo(){
+   const query=$('#qtodo').value.trim().toLowerCase(),category=$('#fcat').value,status=$('#fstatus').value;
+   const matches=S.todos.filter(t=>(category==='All'||t.cat===category)&&(status==='All'||statusOf(t)===status)&&(!query||(t.text+' '+(t.note||'')).toLowerCase().includes(query)));
+   const order=(a,b)=>(planOf(a)||'9999').localeCompare(planOf(b)||'9999');
+   for(const [id,items] of [['#activegoals',matches.filter(t=>statusOf(t)!=='Done')],['#archivedgoals',matches.filter(t=>statusOf(t)==='Done')]]){
+    const ul=$(id);ul.textContent='';if(!items.length)ul.append(el('li','empty','No matching goals'));
+    items.sort(order).forEach(t=>{const li=el('li','t'+(statusOf(t)==='Done'?' done':''));li.style.flexWrap='wrap';const name=el('button','ot',t.text);name.style.flex='1 1 180px';name.style.textAlign='left';name.onclick=()=>openGoal(t);const details=el('span','tag',t.cat+' · '+statusOf(t)+(planOf(t)?' · Planned '+planOf(t):''));const select=el('select');select.setAttribute('aria-label','Status for '+t.text);['Do','Delegate','Done'].forEach(v=>{const o=el('option',null,v);o.value=v;select.append(o)});select.value=statusOf(t);select.onchange=()=>{t.status=select.value;t.done=t.status==='Done';save();render()};li.append(name,details,select);ul.append(li)})}
+  }
+  function render(){
  updateImportStatus();
- $('#day').hidden=view!=='day';$('#week').hidden=view!=='week';$('#month').hidden=view!=='month';
+ $('#todo').hidden=view!=='todo';$('#day').hidden=view!=='day';$('#week').hidden=view!=='week';$('#month').hidden=view!=='month';
  document.querySelectorAll('[data-v]').forEach(b=>b.className=b.dataset.v===view?'on':'');
- if(view==='day'){$('#title').textContent=label(cur,{weekday:'long',month:'long',day:'numeric'});renderDay();drawNowLine()}
+ if(view==='todo'){$('#title').textContent='Goals and tasks';renderTodo()}
+   else if(view==='day'){$('#title').textContent=label(cur,{weekday:'long',month:'long',day:'numeric'});renderDay();drawNowLine()}
  else if(view==='month'){$('#title').textContent=label(cur,{month:'long',year:'numeric'});renderMonth()}else{const d=pd(cur),m=addD(cur,-((d.getDay()+6)%7));$('#title').textContent='Week of '+label(m,{month:'long',day:'numeric'});renderWeek()}
 }
 
@@ -264,11 +275,12 @@ const closeS=()=>$('#smodal').hidden=true;
 $('#scancel').onclick=closeS;$('#smodal').onclick=e=>{if(e.target.id==='smodal')closeS()};
 $('#sgo').onclick=()=>{const n=syncImport($('#sx').value);closeS();$('#msg').textContent=n<0?'Nothing to import. Check that the pasted text came from the Shortcut.':'Synced '+n+' event'+(n===1?'':'s')+' from your phone. Events you added yourself were left alone.';render()};
 let gEd=null;
-function openGoal(t,due){gEd=t||null;$('#gh').textContent=t?'Goal':'New goal';$('#gt').value=t?t.text:'';$('#gc').value=t?t.cat:CATS[0];$('#gs').value=t?(t.start||''):(due||'');$('#gd').value=t?(t.due||''):(due||'');$('#gn').value=t?(t.note||''):'';$('#gdone').checked=t?t.done:false;$('#gdel').style.display=t?'':'none';$('#gmodal').hidden=false;$('#gt').focus()}
+function openGoal(t,due){gEd=t||null;$('#gh').textContent=t?'Goal':'New goal';$('#gt').value=t?t.text:'';$('#gc').value=t?t.cat:CATS[0];$('#gs').value=t?(t.start||t.created||''):iso(new Date());$('#gp').value=t?planOf(t):(due||'');$('#gstatus').value=t?statusOf(t):'Do';$('#gd').value=t?(t.due||''):(due||'');$('#gn').value=t?(t.note||''):'';$('#gdone').checked=t?t.done:false;$('#gdel').style.display=t?'':'none';$('#gmodal').hidden=false;$('#gt').focus()}
 const closeG=()=>$('#gmodal').hidden=true;
 $('#gcancel').onclick=closeG;$('#gmodal').onclick=e=>{if(e.target.id==='gmodal')closeG()};
-$('#gsave').onclick=()=>{const o={text:$('#gt').value.trim()||'Untitled goal',cat:$('#gc').value,start:$('#gs').value,due:$('#gd').value,note:$('#gn').value,done:$('#gdone').checked};if(o.start&&o.due&&o.start>o.due)o.start=o.due;if(gEd)Object.assign(gEd,o);else S.todos.push(Object.assign({id:uid()},o));save();closeG();render()};
-$('#gdel').onclick=()=>{S.todos=S.todos.filter(t=>t!==gEd);save();closeG();render()};
+$('#gsave').onclick=()=>{const status=$('#gdone').checked?'Done':$('#gstatus').value;const o={text:$('#gt').value.trim()||'Untitled goal',cat:$('#gc').value,plan:$('#gp').value,due:$('#gd').value,note:$('#gn').value,status,done:status==='Done'};if(!gEd)o.start=iso(new Date());if(gEd)Object.assign(gEd,o);else S.todos.push(Object.assign({id:uid()},o));save();closeG();render()};
+$('#gstatus').onchange=()=>{$('#gdone').checked=$('#gstatus').value==='Done'};$('#gdone').onchange=()=>{$('#gstatus').value=$('#gdone').checked?'Done':'Do'};
+  $('#gdel').onclick=()=>{S.todos=S.todos.filter(t=>t!==gEd);save();closeG();render()};
 let oIdx=0;
 function openOutcome(i){oIdx=i;const o=t3read(cur)[i];$('#ot').value=o.t;$('#on').value=o.note;$('#omodal').hidden=false;$('#ot').focus()}
 const closeO=()=>$('#omodal').hidden=true;
@@ -278,20 +290,20 @@ $('#oclear').onclick=()=>{t3set(cur,oIdx,{t:'',done:false,note:''});closeO();ren
 $('#newev').onclick=()=>openModal();
 $('#md').onchange=()=>{if($('#mde').value<$('#md').value)$('#mde').value=$('#md').value};
 
-const catOpts=()=>CATS.map(c=>{const o=el('option',null,c);o.value=c;return o});$('#tc').append(...catOpts());$('#gc').append(...catOpts());
+const catOpts=()=>CATS.map(c=>{const o=el('option',null,c);o.value=c;return o});$('#tc').append(...catOpts());$('#gc').append(...catOpts());$('#fcat').append(el('option',null,'All'),...catOpts());$('#qtodo').oninput=renderTodo;$('#fcat').onchange=renderTodo;$('#fstatus').onchange=renderTodo;$('#newgoal').onclick=()=>openGoal(null);
 function setFilt(o){$('#cats').classList.toggle('open',o);$('#cats').inert=!o;$('#tfilt').classList.toggle('pri',!o);$('#tfilt').setAttribute('aria-expanded',o)}
 $('#tfilt').onclick=()=>setFilt(!$('#cats').classList.contains('open'));
 $('#tplus').onclick=()=>{const b=$('#addbox'),o=!b.classList.contains('open');b.classList.toggle('open',o);b.inert=!o;$('#tplus').classList.toggle('pri',!o);$('#tplus').setAttribute('aria-expanded',o);if(o)setTimeout(()=>$('#tt').focus(),150)};
 $('#ta').onclick=()=>{
  const v=$('#tt').value.trim();if(!v)return;
- S.todos.push({id:uid(),text:v,cat:$('#tc').value,due:$('#td').value||'',done:false});
+ S.todos.push({id:uid(),text:v,cat:$('#tc').value,start:iso(new Date()),plan:$('#td').value||'',due:'',status:'Do',done:false});
  $('#tt').value='';save();render();
 };
 $('#tt').onkeydown=e=>{if(e.key==='Enter')$('#ta').click()};
 
-const step=n=>{if(view==='month')return moveMonth(n);cur=addD(cur,view==='week'?7*n:n);render()};
+const step=n=>{if(view==='todo')return;if(view==='month')return moveMonth(n);cur=addD(cur,view==='week'?7*n:n);render()};
 $('#prev').onclick=()=>step(-1);$('#next').onclick=()=>step(1);
-$('#today').onclick=goToday;
+$('#today').onclick=()=>{if(view==='todo'){view='day';cur=iso(new Date());render()}else goToday()};
 document.querySelectorAll('[data-v]').forEach(b=>b.onclick=()=>{view=b.dataset.v;render()});
 
 function icsTime(value,params={}){const m=String(value||'').match(/^(\d{4})(\d\d)(\d\d)(?:T(\d\d)(\d\d)(\d\d)?)?(Z)?$/);if(!m)return null;const all=!m[4],raw=Date.UTC(+m[1],+m[2]-1,+m[3],+(m[4]||0),+(m[5]||0));if(all)return{ms:raw,all:true};let zone=params.TZID||'';zone=({'Eastern Standard Time':'America/New_York','Central Standard Time':'America/Chicago','Pacific Standard Time':'America/Los_Angeles','Mountain Standard Time':'America/Denver'})[zone]||zone;if(m[7])return{ms:raw,all:false};if(!zone)return{ms:new Date(+m[1],+m[2]-1,+m[3],+m[4],+m[5]).getTime(),all:false};try{let ms=raw;for(let i=0;i<4;i++){const parts=Object.fromEntries(new Intl.DateTimeFormat('en-US',{timeZone:zone,year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(new Date(ms)).map(x=>[x.type,x.value]));const observed=Date.UTC(+parts.year,+parts.month-1,+parts.day,+parts.hour,+parts.minute),next=ms+raw-observed;if(next===ms)break;ms=next}return{ms,all:false}}catch{return{ms:new Date(+m[1],+m[2]-1,+m[3],+m[4],+m[5]).getTime(),all:false}}}
